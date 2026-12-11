@@ -7,6 +7,9 @@ This document lists important changes, in particular ones that might require sys
 ### AMD GPUs with Omnistat
 Jobstats can now report AMD Instinct GPU jobs from [Omnistat](https://github.com/ROCm/omnistat) metrics. Set `GPU_METRICS_EXPORTER = "OMNISTAT"` in `config.py` (see [detailed GPU metrics](https://princetonuniversity.github.io/jobstats/setup/detailed_gpu_metrics/)). This assumes nodes are allocated exclusively. NVIDIA behaviour is unchanged.
 
+### AMD GPUs with the Device Metrics Exporter
+Jobstats can also report AMD Instinct GPU jobs from the [AMD Device Metrics Exporter](https://github.com/ROCm/device-metrics-exporter). Set `GPU_METRICS_EXPORTER = "AMD_DME"`. It needs the exporter's per-GPU `job_id` labels (written by a Slurm prolog) and works on shared nodes.
+
 ## [1.1.0] - October 5, 2026
 
 ### September 2, 2026 - Detailed GPU Metrics

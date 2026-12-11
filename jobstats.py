@@ -34,7 +34,21 @@ OMNISTAT_METRICS = {
     "dram_bw_util_percent":   "rocm_vram_busy_percentage{{cluster='{cluster}'}} / 100",
 }
 
-AMD_METRICS = {"OMNISTAT": OMNISTAT_METRICS}
+# AMD Device Metrics Exporter (https://github.com/ROCm/device-metrics-exporter): each
+# GPU series carries the job in its job_id label. VRAM is in MiB; power comes from the
+# energy counter (uJ) because gpu_power_usage reads 0 on MI210. GPU index label: gpu_id.
+_DME_JOB = "{{cluster='{cluster}',job_id='{jobid}'}}"
+DME_METRICS = {
+    "duty_cycle":             "gpu_gfx_activity" + _DME_JOB,
+    "memory_total_bytes":     "gpu_total_vram" + _DME_JOB + " * 1048576",
+    "memory_used_bytes":      "gpu_used_vram" + _DME_JOB + " * 1048576",
+    "temperature_celsius":    "gpu_junction_temperature" + _DME_JOB,
+    "power_usage_milliwatts": ("rate(gpu_energy_consumed" + _DME_JOB +
+                               "[" + str(4 * c.SAMPLING_PERIOD) + "s]) / 1000"),
+    "dram_bw_util_percent":   "gpu_umc_activity" + _DME_JOB + " / 100",
+}
+
+AMD_METRICS = {"OMNISTAT": OMNISTAT_METRICS, "AMD_DME": DME_METRICS}
 
 
 __version__ = "1.1.0"
@@ -339,7 +353,7 @@ class Jobstats:
             for i in j:
                 node = i['metric']['instance'].split(':')[0]
                 m = i['metric']
-                minor = m.get('minor_number', m.get('card'))
+                minor = m.get('minor_number', m.get('card', m.get('gpu_id')))
                 if 'value' in i:
                     v = i['value'][1]
                 if 'values' in i:
@@ -412,6 +426,9 @@ class Jobstats:
             table = AMD_METRICS[c.GPU_METRICS_EXPORTER]
             if metric not in table:
                 self.error(f"{metric} is not valid for exporter {c.GPU_METRICS_EXPORTER}.")
+            if c.GPU_METRICS_EXPORTER == "AMD_DME":
+                # the exporter may emit one series per GPU process; collapse them
+                return f"{op}((max without(kfd_process_id) ({table[metric]}))" + "[{diff}s:])"
             # Omnistat links jobs per node (rmsjob_info), so this assumes exclusive nodes
             return (f"{op}((({table[metric]}) and on(instance) rmsjob_info"
                     "{{cluster='{cluster}',jobid='{jobid}'}})[{diff}s:])")
@@ -511,7 +528,7 @@ class Jobstats:
 
             # detailed GPU metrics
             if c.GPU_METRICS and c.GPU_METRICS_EXPORTER == "None":
-                self.error('Must set exporter to "NVML", "DCGM" or "OMNISTAT" when GPU_METRICS is not empty.')
+                self.error('Must set exporter to "NVML", "DCGM", "OMNISTAT" or "AMD_DME" when GPU_METRICS is not empty.')
             if not args or c.GPU_METRICS:
                 for _, settings in c.GPU_METRICS.items():
                     metric = settings["metric"]

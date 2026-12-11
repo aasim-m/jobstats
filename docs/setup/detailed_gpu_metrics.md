@@ -45,7 +45,7 @@ Jobstats can be configured to collect detailed GPU metrics using NVML. This appl
 In `config.py`, set the exporter:
 
 ```python
-GPU_METRICS_EXPORTER = "NVML"  # choices are "None" or "NVML" (or "DCGM", or "OMNISTAT" for AMD GPUs)
+GPU_METRICS_EXPORTER = "NVML"  # choices are "None" or "NVML" (or "DCGM", or "OMNISTAT" or "AMD_DME" for AMD GPUs)
 ```
 
 For `"NVML"` use version 0.2.3+ of the [Jobstats (NVIDIA) Prometheus exporter](https://github.com/plazonic/nvidia_gpu_prometheus_exporter/). Note that the "DCGM" choice is not fully supported. Sites are encouraged to use "NVML". Contributions are welcome for the DCGM approach (please open a GitHub issue to discuss this).
@@ -67,7 +67,24 @@ The metrics available for `GPU_METRICS` with `"OMNISTAT"` are:
 | `temperature_celsius` | `rocm_temperature_celsius` | Edge sensor on MI200, hotspot on MI300 |
 | `dram_bw_util_percent` | `rocm_vram_busy_percentage` ÷ 100 | Memory controller (UMC) activity: the share of time the memory controller is busy, not the fraction of peak bandwidth |
 
-With `OMNISTAT`, entries in `GPU_METRICS` whose `metric` is not in the table above (such as the NVIDIA-only `sm_util_percent` in the default `config.py`) are skipped, so the list does not need to be edited. Run `jobstats` with `-d` to see which ones.
+### AMD GPUs with the Device Metrics Exporter
+
+For AMD Instinct GPUs monitored by the [AMD Device Metrics Exporter](https://github.com/ROCm/device-metrics-exporter) with its Slurm integration, set `GPU_METRICS_EXPORTER = "AMD_DME"`. As with Omnistat, Jobstats then takes all GPU data from the exporter and converts it to the units it stores for NVIDIA GPUs.
+
+The exporter labels each GPU with the job running on it (`job_id`), so nodes can be shared between jobs. The labels come from files that a Slurm prolog writes in `/var/run/exporter/`, one per GPU, named by an identifier the exporter can match to the right GPU. Without them, the `job_id` label is empty and Jobstats finds no GPU data for the job. The GPU numbers shown are the exporter's `gpu_id` label, which follows PCI bus order.
+
+The metrics available for `GPU_METRICS` with `"AMD_DME"` are:
+
+| `metric` | Exporter source | Notes |
+|---|---|---|
+| `duty_cycle` | `gpu_gfx_activity` | GPU utilization, 0-100% |
+| `memory_used_bytes` | `gpu_used_vram` × 2<sup>20</sup> | The exporter reports MiB |
+| `memory_total_bytes` | `gpu_total_vram` × 2<sup>20</sup> | |
+| `power_usage_milliwatts` | rate of `gpu_energy_consumed` (µJ) | `gpu_power_usage` reads 0 on some GPUs (e.g. MI210), so power is derived from energy; displayed in W |
+| `temperature_celsius` | `gpu_junction_temperature` | Junction (hotspot) sensor, available on MI200 and MI300 |
+| `dram_bw_util_percent` | `gpu_umc_activity` ÷ 100 | Memory controller (UMC) activity, as for Omnistat |
+
+With either AMD choice, entries in `GPU_METRICS` whose `metric` is not in the table above (such as the NVIDIA-only `sm_util_percent` in the default `config.py`) are skipped, so the list does not need to be edited. Run `jobstats` with `-d` to see which ones.
 
 Set the URL to the documentation for the detailed GPU metrics:
 
