@@ -2,6 +2,11 @@
 
 This document lists important changes, in particular ones that might require system intervention, like Prometheus exporter or `jobstats` updates.
 
+## [Unreleased]
+
+### AMD GPUs with Omnistat
+Jobstats can now report AMD Instinct GPU jobs from [Omnistat](https://github.com/ROCm/omnistat) metrics. Set `GPU_METRICS_EXPORTER = "OMNISTAT"` in `config.py` (see [detailed GPU metrics](https://princetonuniversity.github.io/jobstats/setup/detailed_gpu_metrics/)). This assumes nodes are allocated exclusively. NVIDIA behaviour is unchanged.
+
 ## [1.1.0] - October 5, 2026
 
 ### September 2, 2026 - Detailed GPU Metrics
