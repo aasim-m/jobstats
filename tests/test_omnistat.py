@@ -53,6 +53,14 @@ def prom_payload(query):
             for g in ("0", "1")]
 
 
+SHIPPED_AMD_METRICS = c.AMD_GPU_METRICS
+
+
+@pytest.fixture(autouse=True)
+def no_extra_metrics(monkeypatch):
+    monkeypatch.setattr(c, "AMD_GPU_METRICS", {})
+
+
 def make_job(mocker, gres="gres/gpu=2,", gpu_series=True, admincomment="", end="Unknown"):
     """A 2-GPU job (running by default); returns (stats, PromQL queries sent)."""
     start = int(time.time()) - 3600
@@ -151,7 +159,7 @@ def test_omnistat_dram_is_a_fraction_like_nvml(omnistat_job):
 def test_omnistat_unknown_metric_is_rejected(omnistat_job):
     stats, _ = omnistat_job
     with pytest.raises(SystemExit):
-        stats.gpu_metric_query_string("sm_util_percent", "avg_over_time")
+        stats.gpu_metric_query_string("integer_util", "avg_over_time")
 
 
 def test_nvml_queries_unchanged(mocker, monkeypatch):
@@ -171,9 +179,9 @@ def test_nvml_queries_unchanged(mocker, monkeypatch):
 def test_omnistat_works_with_the_shipped_gpu_metrics(mocker, monkeypatch):
     monkeypatch.setattr(c, "GPU_METRICS_EXPORTER", "OMNISTAT")
     stats, queries = make_job(mocker)  # c.GPU_METRICS left as config.py ships it
-    assert len(gpu_queries(queries)) == 6  # 3 basic + DRAM BW, Power, Temp
+    assert len(gpu_queries(queries)) == 8  # 3 basic + DRAM BW, Power, Temp, xGMI rx/tx
     report = ClassicOutput(stats).output(no_color=True)
-    assert "GPU Power Usage per node" in report
+    assert "Detailed GPU Metrics" in report
     assert "Streaming Multiprocessor" not in report
 
 

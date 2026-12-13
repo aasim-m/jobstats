@@ -225,6 +225,13 @@ class BaseFormatter(ABC):
         gb_per_core_used = total_used / total_cores / 1024**3 if total_cores != 0 else 0
         gb_per_core_total = total / total_cores / 1024**3 if total_cores != 0 else 0
         gb_per_node_used = total_used / int(self.js.nnodes) / 1024**3 if int(self.js.nnodes) != 0 else 0
+        # error counters that grew during the job (AMD exporters only)
+        def gpu_total(metric):
+            return int(sum(v or 0 for gm in getattr(self.js, "detailed_gpu_metrics", [])
+                           if gm.metric == metric for _, v, _ in gm.node_value_index))
+        ecc_corrected = gpu_total("ecc_corrected_errors")
+        ecc_uncorrected = gpu_total("ecc_uncorrected_errors")
+        link_errors = gpu_total("link_errors")
         # zero GPU utilization
         zero_gpu = False
         if self.js.gpus:
@@ -440,7 +447,7 @@ class ClassicOutput(BaseFormatter):
         if not self.js.detailed_gpu_metrics:
             return ""
         headers = []
-        columns = []
+        columns = []  # one {(node, gpu_index): text} per metric
         for gm in self.js.detailed_gpu_metrics:
             # apply excludes before dealing with includes
             if gm.name in exclude_names:
@@ -450,28 +457,35 @@ class ClassicOutput(BaseFormatter):
             metric_found_in_prom = bool(gm.total__value_gpus[1])
             if metric_found_in_prom and gm.show_per_gpu and gm.error_code == 0:
                 headers.append(gm.name)
-                this_metric = []
-                for _, value, _ in gm.node_value_index:
+                this_metric = {}
+                for node, value, idx in gm.node_value_index:
                     if "power" in gm.metric:
                         value_str = str(round(value)) + "W"
                     elif "temperature" in gm.metric:
                         value_str = str(round(value)) + "\u00B0" + "C"
                     elif "rx" in gm.metric or "tx" in gm.metric:
                         value_str = self.human_bytes(round(value), 0, spaces=" ") + "/s"
-                    elif any(x in gm.metric for x in ("sm", "occup", "dram")):
+                    elif "clock" in gm.metric:
+                        value_str = str(round(value)) + " MHz"
+                    elif "watt_hours" in gm.metric:
+                        value_str = str(round(value, 1)) + " Wh"
+                    elif any(x in gm.metric for x in ("sm", "occup", "dram", "throttle")):
                         value_str = str(round(value)) + "%"
                     elif any(x in gm.metric for x in ("duty", "tensor", "fp", "integer")):
                         value_str = str(round(value, 1)) + "%"
                     else:
                         value_str = str(value)
-                    this_metric.append(value_str)
-                columns.append(this_metric)   
-                row_labels = [f"    {node} (GPU {idx})  " for node, _, idx in gm.node_value_index]
+                    this_metric[(node, idx)] = value_str
+                columns.append(this_metric)
         if not headers:
             return ""
-        col_widths = [max(len(header), max((len(val) for val in col), default=0))
+        # a metric may cover only some GPUs (e.g. only those running a process)
+        nodes = list(dict.fromkeys(node for col in columns for node, _ in col))
+        gpus = sorted({key for col in columns for key in col}, key=lambda k: (nodes.index(k[0]), k[1]))
+        row_labels = [f"    {node} (GPU {idx})  " for node, idx in gpus]
+        col_widths = [max(len(header), max((len(val) for val in col.values()), default=0))
                       for header, col in zip(headers, columns)]
-        rows = list(zip(*columns))
+        rows = [[col.get(gpu, "-") for col in columns] for gpu in gpus]
         table_lines = []
         header_line = " | ".join(h.rjust(w) for h, w in zip(headers, col_widths))
         table_lines.append(header_line)
@@ -606,21 +620,15 @@ class ClassicOutput(BaseFormatter):
                     # display metrics as table(s)
                     traffic_names = tuple([gm.name
                                            for gm in self.js.detailed_gpu_metrics
-                                           if "PCIe" in gm.name or "NVLink" in gm.name])
+                                           if any(x in gm.name for x in ("PCIe", "NVLink", "XGMI"))])
+                    extra_names = tuple(getattr(c, "AMD_GPU_METRICS", {}))
                     report += "\n  Detailed GPU Metrics\n"
-                    if traffic_names:
-                        table1 = self.grid_detailed_gpu_metrics(exclude_names=traffic_names)
-                        table2 = self.grid_detailed_gpu_metrics(include_names=traffic_names)
-                        if table1 and table2:
-                            report += table1 + "\n\n"
-                            report += table2 + "\n"
-                        elif table1 and not table2:
-                            report += table1 + "\n"
-                        elif not table1 and table2:
-                            report += table2 + "\n"
-                    else:
-                        table1 = self.grid_detailed_gpu_metrics()
-                        report += table1 + "\n"
+                    table1 = self.grid_detailed_gpu_metrics(exclude_names=traffic_names + extra_names)
+                    tables = [table1]
+                    for names in (traffic_names, extra_names):
+                        if names:
+                            tables.append(self.grid_detailed_gpu_metrics(include_names=names))
+                    report += "\n\n".join(t for t in tables if t) + "\n"
                     if c.GPU_METRICS_DOCS_URL:
                         # ignore table2
                         indent = " " * 25
@@ -646,6 +654,10 @@ class ClassicOutput(BaseFormatter):
                                         pct = " W"
                                     elif "temperature" in gm.metric:
                                         pct = "\u00B0" + "C"
+                                    elif "clock" in gm.metric:
+                                        pct = " MHz"
+                                    elif "watt_hours" in gm.metric:
+                                        pct = " Wh"
                                     elif "rx" in gm.metric or "tx" in gm.metric:
                                         value = self.human_bytes(value, spaces=" ") + "/s"
                                         pct = ""

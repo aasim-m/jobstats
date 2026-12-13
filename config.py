@@ -144,6 +144,31 @@ GPU_METRICS["NVLink Sent"] = {"metric": "nvlink_total_tx_per_sec",
                               "write_to_db": True,
                               "long_name": "Data Transmitted from GPU over NVLink"}
 
+# Extra metrics, used only with GPU_METRICS_EXPORTER = "AMD_DME" or "OMNISTAT".
+# Those an exporter does not provide are skipped. Error counts appear under Notes.
+AMD_GPU_METRICS = {
+    "Energy": {"metric": "energy_watt_hours", "operation": "avg_over_time", "show_overall": False,
+        "show_per_gpu": True, "write_to_db": True, "long_name": "Energy used"},
+    "GFX Clock": {"metric": "gfx_clock_mhz", "operation": "avg_over_time", "show_overall": False,
+        "show_per_gpu": True, "write_to_db": True, "long_name": "Graphics clock"},
+    "Mem Clock": {"metric": "memory_clock_mhz", "operation": "avg_over_time", "show_overall": False,
+        "show_per_gpu": True, "write_to_db": True, "long_name": "Memory clock"},
+    "Mem Temp": {"metric": "memory_temperature_celsius", "operation": "avg_over_time", "show_overall": False,
+        "show_per_gpu": True, "write_to_db": True, "long_name": "Memory temperature"},
+    "Power Throttle": {"metric": "ppt_throttle_percent", "operation": "avg_over_time", "show_overall": False,
+        "show_per_gpu": True, "write_to_db": True, "long_name": "Power throttling"},
+    "Heat Throttle": {"metric": "thermal_throttle_percent", "operation": "avg_over_time", "show_overall": False,
+        "show_per_gpu": True, "write_to_db": True, "long_name": "Thermal throttling"},
+    "CU Occupancy": {"metric": "cu_occupancy_percent", "operation": "avg_over_time", "show_overall": False,
+        "show_per_gpu": True, "write_to_db": True, "long_name": "Compute unit occupancy"},
+    "ECC Corrected": {"metric": "ecc_corrected_errors", "operation": "increase", "show_overall": False,
+        "show_per_gpu": False, "write_to_db": True, "long_name": "Corrected ECC errors"},
+    "ECC Uncorrected": {"metric": "ecc_uncorrected_errors", "operation": "increase", "show_overall": False,
+        "show_per_gpu": False, "write_to_db": True, "long_name": "Uncorrected ECC errors"},
+    "PCIe Errors": {"metric": "link_errors", "operation": "increase", "show_overall": False,
+        "show_per_gpu": False, "write_to_db": True, "long_name": "PCIe replays"},
+}
+
 
 ################################################################################
 ##                         C U S T O M    N O T E S                           ##
@@ -153,6 +178,18 @@ GPU_METRICS["NVLink Sent"] = {"metric": "nvlink_total_tx_per_sec",
 ################################################################################
 
 NOTES = []
+
+# GPU hardware errors during the job (AMD exporters only, otherwise always zero)
+NOTES.append(('ecc_uncorrected > 0',
+              'f"The GPUs reported {ecc_uncorrected} uncorrectable memory (ECC) errors during this job. "'
+              '"Results may be affected; please report this to the system administrators."',
+              "bold-red"))
+NOTES.append(('ecc_corrected > 0',
+              'f"The GPUs corrected {ecc_corrected} memory (ECC) errors during this job."',
+              "normal"))
+NOTES.append(('link_errors > 0',
+              'f"The GPUs replayed data over PCIe {link_errors} times during this job."',
+              "normal"))
 
 ###############################
 # B O L D   R E D   N O T E S #

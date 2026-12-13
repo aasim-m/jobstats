@@ -66,6 +66,7 @@ The metrics available for `GPU_METRICS` with `"OMNISTAT"` are:
 | `power_usage_milliwatts` | `rocm_average_socket_power_watts` × 1000 | Displayed in W |
 | `temperature_celsius` | `rocm_temperature_celsius` | Edge sensor on MI200, hotspot on MI300 |
 | `dram_bw_util_percent` | `rocm_vram_busy_percentage` ÷ 100 | Memory controller (UMC) activity: the share of time the memory controller is busy, not the fraction of peak bandwidth |
+| `nvlink_total_rx_per_sec`, `nvlink_total_tx_per_sec` | `rocm_xgmi_total_read_kilobytes`, `rocm_xgmi_total_write_kilobytes` | Shown as XGMI; needs `enable_xgmi` |
 
 ### AMD GPUs with the Device Metrics Exporter
 
@@ -83,8 +84,30 @@ The metrics available for `GPU_METRICS` with `"AMD_DME"` are:
 | `power_usage_milliwatts` | rate of `gpu_energy_consumed` (µJ) | `gpu_power_usage` reads 0 on some GPUs (e.g. MI210), so power is derived from energy; displayed in W |
 | `temperature_celsius` | `gpu_junction_temperature` | Junction (hotspot) sensor, available on MI200 and MI300 |
 | `dram_bw_util_percent` | `gpu_umc_activity` ÷ 100 | Memory controller (UMC) activity, as for Omnistat |
+| `sm_util_percent` | `gpu_prof_sm_active` ÷ 100 | Vector ALU activity; a profiling metric, off by default in the exporter |
+| `sm_occupancy_percent` | `gpu_prof_occupancy_percent` ÷ 100 | Profiling metric, off by default |
+| `any_tensor_util_percent` | `gpu_prof_tensor_active_percent` ÷ 100 | Matrix (MFMA) unit activity; profiling metric, off by default |
+| `nvlink_total_rx_per_sec`, `nvlink_total_tx_per_sec` | `gpu_xgmi_link_rx`, `gpu_xgmi_link_tx`, summed over links | Shown as XGMI |
 
-With either AMD choice, entries in `GPU_METRICS` whose `metric` is not in the table above (such as the NVIDIA-only `sm_util_percent` in the default `config.py`) are skipped, so the list does not need to be edited. Run `jobstats` with `-d` to see which ones.
+The exporter's profiling metrics cannot be collected while a user runs their own GPU profiler. Metrics that the exporter does not report are left out of the output.
+
+#### Extra metrics for AMD GPUs
+
+`AMD_GPU_METRICS` in `config.py` adds metrics that have no entry in `GPU_METRICS`. It is used only with `"AMD_DME"` or `"OMNISTAT"`.
+
+| `metric` | `AMD_DME` source | `OMNISTAT` source |
+|---|---|---|
+| `energy_watt_hours` | `gpu_energy_consumed` | `rocm_energy_joules` |
+| `gfx_clock_mhz`, `memory_clock_mhz` | `gpu_clock` | `rocm_sclk_clock_mhz`, `rocm_mclk_clock_mhz` |
+| `memory_temperature_celsius` | `gpu_memory_temperature` | `rocm_temperature_memory_celsius` |
+| `cu_occupancy_percent` | `gpu_process_cu_occupancy` (the busiest process) | `rocm_compute_unit_occupancy` ÷ `rocm_num_compute_units`; needs `enable_cu_occupancy` |
+| `ecc_corrected_errors`, `ecc_uncorrected_errors` | `gpu_ecc_correct_total`, `gpu_ecc_uncorrect_total` | `rocm_ras_*` counts summed over blocks |
+| `ppt_throttle_percent`, `thermal_throttle_percent` | `gpu_violation_*_residency_percentage` (MI300) | not available |
+| `link_errors` | `pcie_replay_count` (MI300) | not available |
+
+Energy is the mean power (from the energy counter) times the run time. Error counts are the growth of a counter between the first and last samples of the job. ECC errors and PCIe replays appear under Notes, only when above zero.
+
+With either AMD choice, entries in `GPU_METRICS` whose `metric` is not in the tables above (such as the NVIDIA-only `integer_util` in the default `config.py`) are skipped, so the list does not need to be edited. Run `jobstats` with `-d` to see which ones.
 
 Set the URL to the documentation for the detailed GPU metrics:
 

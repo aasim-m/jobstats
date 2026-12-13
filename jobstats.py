@@ -23,6 +23,8 @@ if not hasattr(c, "GPU_METRICS_EXPORTER"):
 # AMD Omnistat (https://github.com/ROCm/omnistat), keyed like the NVML metrics and
 # converted to the same units (bytes, percent, mW), so stored data and output are
 # unchanged. The GPU index label is "card".
+# irate(), not rate(): rate() under-reads where its window starts before the job's first sample
+_RATE = str(4 * c.SAMPLING_PERIOD) + "s"  # how far back irate() looks for two samples
 OMNISTAT_METRICS = {
     "duty_cycle":             "rocm_utilization_percentage{{cluster='{cluster}'}}",
     "memory_total_bytes":     "rocm_vram_total_bytes{{cluster='{cluster}'}}",
@@ -32,6 +34,21 @@ OMNISTAT_METRICS = {
     "power_usage_milliwatts": "rocm_average_socket_power_watts{{cluster='{cluster}'}} * 1000",
     # memory controller (UMC) activity; stored as a 0-1 fraction like NVML's
     "dram_bw_util_percent":   "rocm_vram_busy_percentage{{cluster='{cluster}'}} / 100",
+    # xGMI read/write counters (KB, summed over links) stand in for NVLink rx/tx
+    "nvlink_total_rx_per_sec": "irate(rocm_xgmi_total_read_kilobytes{{cluster='{cluster}'}}[" + _RATE + "]) * 1024",
+    "nvlink_total_tx_per_sec": "irate(rocm_xgmi_total_write_kilobytes{{cluster='{cluster}'}}[" + _RATE + "]) * 1024",
+    # AMD_GPU_METRICS
+    # mean power x run time: the counter's growth between samples misses the job's ends
+    "energy_watt_hours":          "irate(rocm_energy_joules{{cluster='{cluster}'}}[" + _RATE + "]) * {diff} / 3600",
+    "gfx_clock_mhz":              "rocm_sclk_clock_mhz{{cluster='{cluster}'}}",
+    "memory_clock_mhz":           "rocm_mclk_clock_mhz{{cluster='{cluster}'}}",
+    "memory_temperature_celsius": "rocm_temperature_memory_celsius{{cluster='{cluster}'}}",
+    "ecc_corrected_errors":       "sum by (instance, card) "
+                                  "({{__name__=~'rocm_ras_.*_correctable_count',cluster='{cluster}'}})",
+    "ecc_uncorrected_errors":     "sum by (instance, card) "
+                                  "({{__name__=~'rocm_ras_.*_uncorrectable_count',cluster='{cluster}'}})",
+    "cu_occupancy_percent":       "rocm_compute_unit_occupancy{{cluster='{cluster}'}} / on(instance, card) "
+                                  "rocm_num_compute_units{{cluster='{cluster}'}}",
 }
 
 # AMD Device Metrics Exporter (https://github.com/ROCm/device-metrics-exporter): each
@@ -43,12 +60,42 @@ DME_METRICS = {
     "memory_total_bytes":     "gpu_total_vram" + _DME_JOB + " * 1048576",
     "memory_used_bytes":      "gpu_used_vram" + _DME_JOB + " * 1048576",
     "temperature_celsius":    "gpu_junction_temperature" + _DME_JOB,
-    "power_usage_milliwatts": ("rate(gpu_energy_consumed" + _DME_JOB +
-                               "[" + str(4 * c.SAMPLING_PERIOD) + "s]) / 1000"),
+    "power_usage_milliwatts": "irate(gpu_energy_consumed" + _DME_JOB + "[" + _RATE + "]) / 1000",
     "dram_bw_util_percent":   "gpu_umc_activity" + _DME_JOB + " / 100",
+    # profiling metrics: off by default in the exporter, hidden from the report if absent
+    "sm_util_percent":         "gpu_prof_sm_active" + _DME_JOB + " / 100",
+    "sm_occupancy_percent":    "gpu_prof_occupancy_percent" + _DME_JOB + " / 100",
+    "any_tensor_util_percent": "gpu_prof_tensor_active_percent" + _DME_JOB + " / 100",
+    "nvlink_total_rx_per_sec": "sum without (link_index) (irate(gpu_xgmi_link_rx" + _DME_JOB + "[" + _RATE + "])) * 1024",
+    "nvlink_total_tx_per_sec": "sum without (link_index) (irate(gpu_xgmi_link_tx" + _DME_JOB + "[" + _RATE + "])) * 1024",
+    # AMD_GPU_METRICS
+    # mean power x run time: the counter's growth between samples misses the job's ends
+    "energy_watt_hours":          "irate(gpu_energy_consumed" + _DME_JOB + "[" + _RATE + "]) * {diff} / 3600000000",
+    "gfx_clock_mhz":              "gpu_clock{{clock_type=~'(GPU_CLOCK_TYPE_)?(SYSTEM|system)',"
+                                  "cluster='{cluster}',job_id='{jobid}'}}",
+    "memory_clock_mhz":           "gpu_clock{{clock_type=~'(GPU_CLOCK_TYPE_)?(MEMORY|memory)',"
+                                  "cluster='{cluster}',job_id='{jobid}'}}",
+    "memory_temperature_celsius": "gpu_memory_temperature" + _DME_JOB,
+    "ecc_corrected_errors":       "gpu_ecc_correct_total" + _DME_JOB,
+    "ecc_uncorrected_errors":     "gpu_ecc_uncorrect_total" + _DME_JOB,
+    # throttling and PCIe replays: MI3xx only
+    "ppt_throttle_percent":       "gpu_violation_ppt_residency_percentage" + _DME_JOB + " / 100",
+    # max() first: dividing before it would leave two series with the same labels
+    "thermal_throttle_percent":   "max without (kfd_process_id) ({{__name__=~"
+                                  "'gpu_violation_(socket|hbm)_thermal_residency_percentage',"
+                                  "cluster='{cluster}',job_id='{jobid}'}}) / 100",
+    "link_errors":                "pcie_replay_count" + _DME_JOB,
+    "cu_occupancy_percent":       "gpu_process_cu_occupancy" + _DME_JOB + " / 100",
 }
 
 AMD_METRICS = {"OMNISTAT": OMNISTAT_METRICS, "AMD_DME": DME_METRICS}
+
+
+def detailed_metrics_config() -> dict:
+    """GPU_METRICS, plus AMD_GPU_METRICS for the AMD exporters."""
+    if c.GPU_METRICS_EXPORTER in AMD_METRICS:
+        return {**c.GPU_METRICS, **getattr(c, "AMD_GPU_METRICS", {})}
+    return c.GPU_METRICS
 
 
 __version__ = "1.1.0"
@@ -420,19 +467,27 @@ class Jobstats:
         """Generate the Prometheus query string for the given metric and operation.
            The first three letters of 'operation' is appended to the metric name
            when a DetailedGpuMetric object is created."""
-        if op not in ("avg_over_time", "max_over_time", "min_over_time", "stddev_over_time"):
+        ops = ("avg_over_time", "max_over_time", "min_over_time", "stddev_over_time")
+        if c.GPU_METRICS_EXPORTER in AMD_METRICS:
+            ops += ("increase",)  # how much a counter grew during the job
+        if op not in ops:
             self.error(f"Operation {op} is not supported.")
         if c.GPU_METRICS_EXPORTER in AMD_METRICS:
             table = AMD_METRICS[c.GPU_METRICS_EXPORTER]
             if metric not in table:
                 self.error(f"{metric} is not valid for exporter {c.GPU_METRICS_EXPORTER}.")
             if c.GPU_METRICS_EXPORTER == "AMD_DME":
-                # the exporter may emit one series per GPU process; collapse them
-                return f"{op}((max without(kfd_process_id) ({table[metric]}))" + "[{diff}s:])"
-            # Omnistat links jobs per node (rmsjob_info), so this assumes exclusive nodes
+                # the exporter may emit one series per GPU process (or clock); collapse them
+                inner = f"(max without(kfd_process_id, process_id, clock_index, clock_type) ({table[metric]}))"
+            else:
+                # Omnistat links jobs per node (rmsjob_info), so this assumes exclusive nodes
+                inner = (f"(({table[metric]}) and on(instance) rmsjob_info"
+                         "{{cluster='{cluster}',jobid='{jobid}'}})")
             # an explicit step: without one VictoriaMetrics uses 5m, one point for a short job
-            return (f"{op}((({table[metric]}) and on(instance) rmsjob_info"
-                    "{{cluster='{cluster}',jobid='{jobid}'}})[{diff}s:" + str(max(1, SAMPLING_PERIOD // 2)) + "s])")
+            window = "[{diff}s:" + str(max(1, SAMPLING_PERIOD // 2)) + "s]"
+            if op == "increase":
+                return f"max_over_time({inner}{window}) - min_over_time({inner}{window})"
+            return f"{op}({inner}{window})"
         metrics = {}
         if c.GPU_METRICS_EXPORTER == "NVML":
             metrics["duty_cycle"]              = "nvidia_gpu_duty_cycle"
@@ -531,7 +586,7 @@ class Jobstats:
             if c.GPU_METRICS and c.GPU_METRICS_EXPORTER == "None":
                 self.error('Must set exporter to "NVML", "DCGM", "OMNISTAT" or "AMD_DME" when GPU_METRICS is not empty.')
             if not args or c.GPU_METRICS:
-                for _, settings in c.GPU_METRICS.items():
+                for _, settings in detailed_metrics_config().items():
                     metric = settings["metric"]
                     # the shipped GPU_METRICS lists NVIDIA-only metrics (SM, FP, ...)
                     if amd and metric not in AMD_METRICS[c.GPU_METRICS_EXPORTER]:
@@ -654,7 +709,7 @@ class Jobstats:
                     self.write_to_db  = settings["write_to_db"]
                     self.long_name    = settings.get("long_name")
                     self.is_mig = is_mig
-                    ms = ("sm", "fp16", "fp32", "fp64", "tensor", "integer", "occupancy", "dram")
+                    ms = ("sm", "fp16", "fp32", "fp64", "tensor", "integer", "occupancy", "dram", "throttle")
                     self.is_percentage = any(m in self.metric for m in ms)
                     if self.is_percentage:
                         self.fac = 100
@@ -702,7 +757,10 @@ class Jobstats:
 
             # detailed gpu metrics
             self.detailed_gpu_metrics = []
-            for name, settings in c.GPU_METRICS.items():
+            for name, settings in detailed_metrics_config().items():
+                if c.GPU_METRICS_EXPORTER in AMD_METRICS:  # AMD's interconnect is xGMI
+                    name = name.replace("NVLink", "XGMI")
+                    settings = dict(settings, long_name=settings.get("long_name", name).replace("NVLink", "xGMI"))
                 gm = DetailedGpuMetric(name, settings, self.is_mig_job())
                 gm.parse(sp_node)
                 self.detailed_gpu_metrics.append(gm)
