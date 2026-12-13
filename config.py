@@ -161,6 +161,8 @@ AMD_GPU_METRICS = {
         "show_per_gpu": True, "write_to_db": True, "long_name": "Thermal throttling"},
     "CU Occupancy": {"metric": "cu_occupancy_percent", "operation": "avg_over_time", "show_overall": False,
         "show_per_gpu": True, "write_to_db": True, "long_name": "Compute unit occupancy"},
+    "CUs in Use": {"metric": "cu_in_use", "operation": "avg_over_time", "show_overall": False,
+        "show_per_gpu": True, "write_to_db": True, "long_name": "Compute units in use"},
     "ECC Corrected": {"metric": "ecc_corrected_errors", "operation": "increase", "show_overall": False,
         "show_per_gpu": False, "write_to_db": True, "long_name": "Corrected ECC errors"},
     "ECC Uncorrected": {"metric": "ecc_uncorrected_errors", "operation": "increase", "show_overall": False,

@@ -146,13 +146,22 @@ def test_dme_extras_in_report_with_units(mocker, monkeypatch):
 
 def test_dme_metric_on_some_gpus_stays_on_its_gpu(mocker, monkeypatch):
     """Only GPU 1 runs a process: its occupancy must not move to GPU 0's row."""
-    stats, _ = extras_job(mocker, monkeypatch, {"gpu_process_cu": "0.8"},
+    stats, _ = extras_job(mocker, monkeypatch, {"gpu_process_cu": "65.0"},
                           gpus_for=lambda query: ("1",))
     stats.detailed_gpu_metrics = [gm for gm in stats.detailed_gpu_metrics
-                                  if gm.name in ("Power", "CU Occupancy")]
+                                  if gm.name in ("Power", "CUs in Use")]
     table = ClassicOutput(stats).grid_detailed_gpu_metrics()
     rows = {line.split(")")[0][-1]: line.split("|")[-1].strip() for line in table.split("\n") if "(GPU" in line}
-    assert rows == {"0": "-", "1": "80%"}
+    assert rows == {"0": "-", "1": "65"}  # a count, not a percentage
+
+
+def test_dme_compute_units_are_summed_over_processes(mocker, monkeypatch):
+    stats, _ = extras_job(mocker, monkeypatch, {})
+    q = stats.gpu_metric_query_string("cu_in_use", "avg_over_time")
+    assert "sum without (process_id) (max without (kfd_process_id) (gpu_process_cu_occupancy{{" in q
+    assert "/ 100" not in q
+    with pytest.raises(SystemExit):
+        stats.gpu_metric_query_string("cu_occupancy_percent", "avg_over_time")
 
 
 def test_dme_error_counts_appear_in_notes(mocker, monkeypatch):

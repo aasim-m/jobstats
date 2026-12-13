@@ -89,7 +89,7 @@ The metrics available for `GPU_METRICS` with `"AMD_DME"` are:
 | `any_tensor_util_percent` | `gpu_prof_tensor_active_percent` ÷ 100 | Matrix (MFMA) unit activity; profiling metric, off by default |
 | `nvlink_total_rx_per_sec`, `nvlink_total_tx_per_sec` | `gpu_xgmi_link_rx`, `gpu_xgmi_link_tx`, summed over links | Shown as XGMI |
 
-The exporter's profiling metrics cannot be collected while a user runs their own GPU profiler. Metrics that the exporter does not report are left out of the output.
+The exporter's profiling metrics need the `CAP_PERFMON` capability (a privileged container has it). Without it they can read 0 instead of being left out, so the report shows 0% for a busy GPU; do not enable them for an exporter that runs without it. They also cannot be collected while a user runs their own GPU profiler. Metrics that the exporter does not report are left out of the output.
 
 #### Extra metrics for AMD GPUs
 
@@ -100,7 +100,8 @@ The exporter's profiling metrics cannot be collected while a user runs their own
 | `energy_watt_hours` | `gpu_energy_consumed` | `rocm_energy_joules` |
 | `gfx_clock_mhz`, `memory_clock_mhz` | `gpu_clock` | `rocm_sclk_clock_mhz`, `rocm_mclk_clock_mhz` |
 | `memory_temperature_celsius` | `gpu_memory_temperature` | `rocm_temperature_memory_celsius` |
-| `cu_occupancy_percent` | `gpu_process_cu_occupancy` (the busiest process) | `rocm_compute_unit_occupancy` ÷ `rocm_num_compute_units`; needs `enable_cu_occupancy` |
+| `cu_occupancy_percent` | not available | `rocm_compute_unit_occupancy` ÷ `rocm_num_compute_units`; needs `enable_cu_occupancy` |
+| `cu_in_use` | `gpu_process_cu_occupancy`, summed over processes. A number of compute units, not a percentage | not available |
 | `ecc_corrected_errors`, `ecc_uncorrected_errors` | `gpu_ecc_correct_total`, `gpu_ecc_uncorrect_total` | `rocm_ras_*` counts summed over blocks |
 | `ppt_throttle_percent`, `thermal_throttle_percent` | `gpu_violation_*_residency_percentage` (MI300) | not available |
 | `link_errors` | `pcie_replay_count` (MI300) | not available |

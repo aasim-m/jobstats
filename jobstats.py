@@ -85,7 +85,9 @@ DME_METRICS = {
                                   "'gpu_violation_(socket|hbm)_thermal_residency_percentage',"
                                   "cluster='{cluster}',job_id='{jobid}'}}) / 100",
     "link_errors":                "pcie_replay_count" + _DME_JOB,
-    "cu_occupancy_percent":       "gpu_process_cu_occupancy" + _DME_JOB + " / 100",
+    # a count of compute units, one series per process: the exporter gives no total for a percentage
+    "cu_in_use":                  "sum without (process_id) (max without (kfd_process_id) "
+                                  "(gpu_process_cu_occupancy" + _DME_JOB + "))",
 }
 
 AMD_METRICS = {"OMNISTAT": OMNISTAT_METRICS, "AMD_DME": DME_METRICS}

@@ -469,6 +469,8 @@ class ClassicOutput(BaseFormatter):
                         value_str = str(round(value)) + " MHz"
                     elif "watt_hours" in gm.metric:
                         value_str = str(round(value, 1)) + " Wh"
+                    elif "cu_in_use" in gm.metric:
+                        value_str = str(round(value))
                     elif any(x in gm.metric for x in ("sm", "occup", "dram", "throttle")):
                         value_str = str(round(value)) + "%"
                     elif any(x in gm.metric for x in ("duty", "tensor", "fp", "integer")):
