@@ -1,6 +1,8 @@
 # GPU Job Statistics
 
-GPU metrics (currently only NVIDIA) are collected by the <a href="https://github.com/plazonic/nvidia_gpu_prometheus_exporter" target="_blank">Jobstats GPU exporter</a> which was based on the [exporter by Rohit Agarwal](https://github.com/mindprince/nvidia_gpu_prometheus_exporter). The main local changes were to add the handling of Multi-Instance GPUs (MIG) and additional jobid label. The table below lists all of the collected GPU fields.
+This page covers NVIDIA GPUs first; see [AMD GPUs](#amd-gpus) for AMD Instinct GPUs.
+
+NVIDIA GPU metrics are collected by the <a href="https://github.com/plazonic/nvidia_gpu_prometheus_exporter" target="_blank">Jobstats GPU exporter</a> which was based on the [exporter by Rohit Agarwal](https://github.com/mindprince/nvidia_gpu_prometheus_exporter). The main local changes were to add the handling of Multi-Instance GPUs (MIG) and additional jobid label. The table below lists all of the collected GPU fields.
 
 | Name | Description | Type |
 | ---- | ----------- | ---- |
@@ -113,3 +115,52 @@ for i in ${GPU_DEVICE_ORDINAL//,/ } ${CUDA_VISIBLE_DEVICES//,/ }; do
 done
 exit 0
 ```
+
+# AMD GPUs
+
+With `GPU_METRICS_EXPORTER = "AMD_DME"` (see [detailed GPU metrics](detailed_gpu_metrics.md)), jobstats finds a job's GPUs by the `job_id` label of the <a href="https://github.com/ROCm/device-metrics-exporter" target="_blank">AMD Device Metrics Exporter</a>. The exporter reads it from one file per GPU in `/var/run/exporter`, which a Slurm prolog writes and an epilog removes. Omnistat does not need these scripts.
+
+## Why not the scripts that come with the exporter?
+
+The exporter's `slurm-prolog.sh` (checked in v1.5.1) names each file after Slurm's GPU number, modulo 128, and the exporter reads that name as its own GPU number. Slurm numbers GPUs in `gres.conf` order, while the exporter's `gpu_id` follows PCI bus order. Where the two differ, a job is labelled on GPUs it does not have, and jobstats reports another job's usage (the AMD form of the [ownership caveat](#gpu-ownership-caveats) above). Jobs that take a whole node are not affected.
+
+The scripts below instead find the render node (`/dev/dri/renderD*`) of each GPU from `gres.conf` and `/sys`, and name the files after it.
+
+## Installation
+
+The scripts need `python3` on the GPU nodes. From the `slurm` directory of the Jobstats repository:
+
+```bash
+install -m 755 amd_gpustats.py /etc/slurm/amd_gpustats.py
+install -m 755 prolog.d/amd_gpustats_helper.sh /etc/slurm/prolog.d/amd_gpustats_helper.sh
+install -m 755 epilog.d/amd_gpustats_helper.sh /etc/slurm/epilog.d/amd_gpustats_helper.sh
+```
+
+The two helpers look for `amd_gpustats.py` one directory above their own. Set in `slurm.conf`:
+
+```
+PrologFlags=Alloc
+Prolog=/etc/slurm/prolog.d/*.sh
+Epilog=/etc/slurm/epilog.d/*.sh
+```
+
+Remove the exporter's own Slurm scripts if they are installed; running both gives wrong labels. `/var/run/exporter` must exist on the node and be the directory the exporter watches (mount it into the exporter's container). Where it is missing, the scripts do nothing.
+
+## Supported `gres.conf`
+
+The scripts need to know the order in which Slurm numbers the GPUs. They accept either:
+
+- GPU lines with `File=` or `MultipleFiles=` naming each GPU's render node, for example `Name=gpu Type=mi210 MultipleFiles=/dev/kfd,/dev/dri/renderD128`. Lines may be in any order.
+- `AutoDetect=rsmi` with no GPU lines. The order used here (PCI bus order) comes from the Slurm and ROCm SMI source and has not been checked on a node.
+
+Anything else is refused: several GPU types on one node, `Include`, other `AutoDetect` plugins, or `AutoDetect` together with device files. A job is then left unlabelled rather than labelled wrongly, and the reason goes to syslog under `jobstats-amd-gpustats-prolog`. The scripts never drain a node. Partitioned GPUs (e.g. CPX mode on MI300) have not been tested.
+
+## Checking a node
+
+Test one node before installing everywhere. In a shell on the node, this shows how Slurm GPU numbers 0 and 1 resolve to render nodes and PCI addresses:
+
+```bash
+SLURM_JOB_GPUS=0,1 python3 /etc/slurm/amd_gpustats.py resolve
+```
+
+Then run a job on one GPU that keeps it busy, on a node with other GPUs idle. In the output of the exporter's `/metrics`, the job's `job_id` should be on the `gpu_gfx_activity` series that shows the load.

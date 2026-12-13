@@ -72,7 +72,7 @@ The metrics available for `GPU_METRICS` with `"OMNISTAT"` are:
 
 For AMD Instinct GPUs monitored by the [AMD Device Metrics Exporter](https://github.com/ROCm/device-metrics-exporter) with its Slurm integration, set `GPU_METRICS_EXPORTER = "AMD_DME"`. As with Omnistat, Jobstats then takes all GPU data from the exporter and converts it to the units it stores for NVIDIA GPUs.
 
-The exporter labels each GPU with the job running on it (`job_id`), so nodes can be shared between jobs. The labels come from files that a Slurm prolog writes in `/var/run/exporter/`, one per GPU, named by an identifier the exporter can match to the right GPU. Without them, the `job_id` label is empty and Jobstats finds no GPU data for the job. The GPU numbers shown are the exporter's `gpu_id` label, which follows PCI bus order.
+The exporter labels each GPU with the job running on it (`job_id`), so nodes can be shared between jobs. The labels come from files that a Slurm prolog writes in `/var/run/exporter/`, one per GPU, named by an identifier the exporter can match to the right GPU. Without them, the `job_id` label is empty and Jobstats finds no GPU data for the job. Use the [prolog and epilog that come with Jobstats](gpu_node_scripts.md#amd-gpus). The GPU numbers shown are the exporter's `gpu_id` label, which follows PCI bus order.
 
 The metrics available for `GPU_METRICS` with `"AMD_DME"` are:
 
