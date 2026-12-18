@@ -66,7 +66,7 @@ The metrics available for `GPU_METRICS` with `"OMNISTAT"` are:
 | `power_usage_milliwatts` | `rocm_average_socket_power_watts` × 1000 | Displayed in W |
 | `temperature_celsius` | `rocm_temperature_celsius` | Edge sensor on MI200, hotspot on MI300 |
 | `dram_bw_util_percent` | `rocm_vram_busy_percentage` ÷ 100 | Memory controller (UMC) activity: the share of time the memory controller is busy, not the fraction of peak bandwidth |
-| `nvlink_total_rx_per_sec`, `nvlink_total_tx_per_sec` | `rocm_xgmi_total_read_kilobytes`, `rocm_xgmi_total_write_kilobytes` | Shown as XGMI; needs `enable_xgmi` |
+| `nvlink_total_rx_per_sec`, `nvlink_total_tx_per_sec` | `rocm_xgmi_total_read_kilobytes`, `rocm_xgmi_total_write_kilobytes` | Shown as XGMI; needs `enable_xgmi`. Counts traffic on the link, not bytes copied, so it can read higher than the data transferred |
 
 ### AMD GPUs with the Device Metrics Exporter
 
@@ -87,7 +87,7 @@ The metrics available for `GPU_METRICS` with `"AMD_DME"` are:
 | `sm_util_percent` | `gpu_prof_sm_active` ÷ 100 | Vector ALU activity; a profiling metric, off by default in the exporter |
 | `sm_occupancy_percent` | `gpu_prof_occupancy_percent` ÷ 100 | Profiling metric, off by default |
 | `any_tensor_util_percent` | `gpu_prof_tensor_active_percent` ÷ 100 | Matrix (MFMA) unit activity; profiling metric, off by default |
-| `nvlink_total_rx_per_sec`, `nvlink_total_tx_per_sec` | `gpu_xgmi_link_rx`, `gpu_xgmi_link_tx`, summed over links | Shown as XGMI |
+| `nvlink_total_rx_per_sec`, `nvlink_total_tx_per_sec` | `gpu_xgmi_link_rx`, `gpu_xgmi_link_tx`, summed over links | Shown as XGMI. Link traffic as the exporter counts it, not bytes copied |
 
 The exporter's profiling metrics need the `CAP_PERFMON` capability (a privileged container has it). Without it they can read 0 instead of being left out, so the report shows 0% for a busy GPU; do not enable them for an exporter that runs without it. They also cannot be collected while a user runs their own GPU profiler. Metrics that the exporter does not report are left out of the output.
 
